@@ -61,7 +61,12 @@ public sealed class OnnxRuntimeLoader : IOnnxRuntimeSelection
         };
         if (directoryName is null)
         {
+            // CPU 配置：单文件发布会把 onnxruntime.dll 打进 bundle，但托管层默认搜索可能命中
+            // System32 的旧版（Windows 自带 1.17），在 CPU 配置下导致 CompileApi 静态初始化访问冲突
+            // （c0000005）闪退。应用目录若有编译配套的原生库，优先预加载并注册 resolver，
+            // 应用目录优先于 System32，确保始终加载正确的版本。
             InferenceDevice = InferenceDeviceType.Cpu;
+            if (TryLoadBundledCpuRuntime(baseDirectory)) return;
             return;
         }
 
@@ -181,6 +186,44 @@ public sealed class OnnxRuntimeLoader : IOnnxRuntimeSelection
         var version = typeof(InferenceSession).Assembly.GetName().Version
                       ?? throw new InvalidOperationException("无法读取编译时 ONNX Runtime 版本。");
         return version.ToString(3);
+    }
+
+    /// <summary>
+    ///     CPU 配置下预加载应用目录的 onnxruntime.dll 并注册解析器。
+    ///     单文件发布会把 onnxruntime.dll 打进 bundle，但托管层默认搜索可能命中 System32 的旧版
+    ///     （Windows 自带 1.17，IR 上限 9），在 CPU 配置下导致 CompileApi 静态初始化访问冲突闪退。
+    ///     应用目录优先于 System32；找不到或版本不符时不抛异常，回退默认加载，由托管层自行解析。
+    /// </summary>
+    /// <param name="baseDirectory">程序目录，原生库随包分发于此。</param>
+    /// <returns>成功预加载并注册解析器时为 true；否则 false（保持默认解析行为）。</returns>
+    private bool TryLoadBundledCpuRuntime(string baseDirectory)
+    {
+        var libraryPath = Path.Combine(Path.GetFullPath(baseDirectory), "onnxruntime.dll");
+        if (!File.Exists(libraryPath)) return false;
+
+        var handle = _loadLibrary(libraryPath);
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            var version = _readRuntimeVersion(handle);
+            if (version != RequiredVersion)
+            {
+                _freeLibrary(handle);
+                return false;
+            }
+        }
+        catch (Exception)
+        {
+            _freeLibrary(handle);
+            return false;
+        }
+
+        NativeLibrary.SetDllImportResolver(typeof(InferenceSession).Assembly,
+            (name, _, _) => name == "onnxruntime" ? handle : IntPtr.Zero);
+        RuntimeDirectory = Path.GetFullPath(baseDirectory);
+        StatusText = $"内置运行库（CPU · ONNX Runtime {RequiredVersion}）";
+        Log.Information("[ONNX]已加载内置运行库 {Library}，版本 {Version}", libraryPath, RequiredVersion);
+        return true;
     }
 
     private bool TryDeletePlugin(string directory)
