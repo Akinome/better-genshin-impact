@@ -1062,7 +1062,7 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
                     {
                         try
                         {
-                            await Pluggable.Get<ITpTaskFactory>().Create(runtime, Config, runtime.Stopping).Tp(7001.6416, -569.6846, nameof(MapTypes.Teyvat));
+                            await Pluggable.Get<ITpTaskFactory>().Create(runtime, Config, runtime.Stopping).Tp(4500.6, 3630.7, nameof(MapTypes.Teyvat)); // 枫丹廷
                         }
                         catch (Exception e)
                         {
@@ -1164,6 +1164,7 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
         Add("不透明度降低", nameof(HotKeyConfig.GuideOpacityDownHotkey), (_, _) => guide.ChangeOpacity(-1), false);
         Add("鼠标穿透开关", nameof(HotKeyConfig.GuideClickThroughHotkey), (_, _) => guide.ToggleClickThrough(), true);
         Add("字幕浮窗开关", nameof(HotKeyConfig.GuideSubtitleHotkey), (_, _) => guide.ToggleSubtitle(), true);
+        Add("视频跟跑开关", nameof(HotKeyConfig.GuideRouteHotkey), (_, _) => guide.ToggleRoute(), true);
     }
 
     /// <summary>
